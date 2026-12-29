@@ -1,0 +1,47 @@
+# Local runtimes and caches
+.venv/
+.tooling/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local configuration and generated files
+.env
+.env.*
+!.env.example
+*.log
+*.db
+*.db-*
+*.sqlite*
+/data/**
+!/data/**/
+!/data/**/.gitkeep
+/samples/**
+!/samples/**/
+!/samples/**/README.md
+!/samples/**/.gitkeep
+
+# Keep real input and annotation files out of source control
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.tif
+*.tiff
+*.webp
+*.xml
+*.json
+!/frontend/package.json
+!/frontend/package-lock.json
+!/frontend/tsconfig.json
+!/frontend/.prettierrc.json
+!/backend/tests/fixtures/synthetic/*.json
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

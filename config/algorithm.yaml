@@ -1,0 +1,28 @@
+# 初始实验参数，非正式验收标准。
+algorithm:
+  matcher: sift
+  preprocessing:
+    grayscale: true
+    clahe_enabled: false
+    max_image_size: 2048
+  sift:
+    nfeatures: 4096
+    contrast_threshold: 0.04
+    edge_threshold: 10
+    sigma: 1.6
+  flann:
+    trees: 5
+    checks: 50
+  matching:
+    ratio_threshold: 0.75
+    min_good_matches: 20
+  ransac:
+    reprojection_threshold: 3.0
+    max_iterations: 2000
+    confidence: 0.995
+  quality:
+    min_inlier_ratio: 0.5
+    min_inlier_count: 15
+  debug:
+    save_match_image: true
+    save_annotation_preview: true

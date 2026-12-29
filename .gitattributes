@@ -1,0 +1,2 @@
+# Keep Windows checkouts consistent with EditorConfig and Prettier.
+* text=auto eol=lf
