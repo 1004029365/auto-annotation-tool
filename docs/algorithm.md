@@ -1,20 +1,21 @@
 # 匹配、迁移及诊断
 
-当前已实现 `FeatureMatcher`、`FeatureSet`、`FeatureMatch`、`MatchResult`、`MatchDiagnostics` 和阶段枚举；`SIFTMatcher` 两个方法均抛出 `NotImplementedError`。配置校验与真实 SIFT 对象探测已实现。CLI 只探测与检查配置，Web 无匹配接口。
+第 2 阶段已实现图片读取、预处理、SIFT、FLANN KNN、Lowe Ratio Test、CLI 和独立调试绘图。保留 `FeatureMatcher`、`FeatureSet`、`FeatureMatch`、`MatchResult` 的原有公共方法与返回契约。FastAPI 无业务匹配接口；RANSAC、单应矩阵估计、标注迁移和质量判断仍未实现。
 
-## 计划算法
+## 实现
 
-1. 读取模板和目标，记录原始尺寸。转换灰度，可选 CLAHE；缩放后保留原图与工作图的尺度关系。
-2. SIFT 在高斯尺度空间中寻找局部极值，定位并指定主方向，再生成方向梯度描述子。输出特征坐标恢复到各自原图像素。
-3. FLANN 对浮点描述子做近似近邻搜索。每个模板描述子找两个候选，Lowe Ratio Test 用最佳与次佳距离之比筛除歧义；不足两个候选时不作比例判断。
-4. RANSAC 用非退化的对应点估计单应矩阵并依据目标像素重投影误差筛选内点。三阶矩阵把模板点映射到目标图的同质坐标；除以第三分量后得到目标像素位置。至少四对有效点，仅满足最少点数不足以判定质量。
-5. 对每个顶点进行透视投影并保留四边形。评估内点数量/比例、重投影误差、边界、面积和形状；重复纹理、反光、非平面深度和变形是重点风险。
-6. `SuperPointLightGlueMatcher` 将来可实现同一契约；先实测传统方案，本阶段不添加任何模型依赖。
+1. `read_image` 用 pathlib 读取文件字节、OpenCV 按内容解码为 BGR uint8，可处理中文和空格路径。支持当前 OpenCV 构建可识别的常见格式（如 JPEG、PNG、BMP、TIFF、WebP）；以文件存储的像素坐标为准，不自动应用 EXIF 旋转。缺失、无法读、空文件、损坏与不支持的内容给出具体信息。
+2. `prepare_image` 可转灰度，将长边等比缩到 `max_image_size`，不放大小图。整数尺寸取整后按轴恢复：原图像素中心位置为 `(工作坐标 + 0.5) × 原尺寸 / 工作尺寸 − 0.5`。CLAHE 在缩小后的灰度图或 BGR 图的 Lab 明度通道运行，默认关闭；比较数据见[测试报告](test-report.md)。
+3. SIFT 在高斯尺度空间中定位局部极值，确定主方向并生成 128 维方向梯度描述子。使用 OpenCV `detectAndCompute`；坐标转换时不改变列表顺序，特征点索引与描述子行一一对应。无特征返回空集合与 `None` 描述子。
+4. FLANN 用 KD-tree 加速近邻搜索，所用树数与检查次数来自 YAML。模板描述子是 query，目标描述子是 train。初始数量为至少找到一个候选的模板查询数；Lowe Ratio Test 仅处理两个候选的查询，接受 `best_distance < ratio_threshold × second_distance`，跳过缺少次近邻及无法区分的等距候选。
+5. 本阶段实验采用 ratio `0.65`、最少 `20` 个通过点。结果数量达标只表示找到候选对应；重复纹理、共享局部图案仍会产生误配。置信度字段未计算，保持 `None`。因数量不足而失败时保留已筛选的候选供诊断，失败结果不得用于后续标注。
 
-## 可观测性
+## 可观测性与 CLI
 
-阶段顺序：读取 → 预处理 → 特征提取 → 初始匹配 → Ratio Test → RANSAC → Homography → 顶点变换 → 质量判断。各阶段记录状态、输入/输出规模、毫秒耗时、失败代码与具体原因。失败终止后，后续阶段不消费该结果；未计算字段为 `None`，不可填 0 冒充。
+`inspect_sift_pair` 依次执行读取、预处理、特征提取（均区分模板和目标）、FLANN、Ratio Test。阶段记录实测耗时、状态、规模、失败代码和原因。图像阶段按像素计规模，特征提取输出以特征点计，后两阶段按模板查询或匹配条数计。缺失素材或损坏时使用 `TEMPLATE_IMAGE_UNREADABLE` / `TARGET_IMAGE_UNREADABLE`；无特征使用相应 `*_FEATURES_EMPTY`；无效描述子、FLANN 异常及筛选不足有独立代码。阶段失败即停止；未测字段为 `None`，已测零值为 0。
 
-`MatchDiagnostics` 保存路径、尺寸、双方特征数、初始/筛选匹配数、RANSAC 内外点与比例、目标原图像素重投影误差、矩阵、毫秒耗时、失败阶段、代码和原因。最终状态结合匹配失败字段和后续几何/质量决策；未来定义稳定且唯一的错误码，例如 `TEMPLATE_IMAGE_UNREADABLE`、`RATIO_MATCHES_INSUFFICIENT`、`RANSAC_INLIER_RATIO_LOW`、`HOMOGRAPHY_INVALID`、`ANNOTATION_OUT_OF_BOUNDS`。重投影误差聚合方式在几何实现时确定并测试。
+`python -m app.cli match --template <path> --target <path>` 输出结构化 JSON；`status: matched` 仅表示候选数达标。退出码 0 为达标，2 为输入或算法验证失败（详见 JSON 和 argparse 参数错误提示），1 为配置或调试写入错误。使用 `--config` 覆盖 YAML；`--debug` / `--no-debug` 覆盖 `algorithm.debug.save_match_image`。每次调试写入新的本地 `data/debug/sift-*/`，输出双方特征点图、初始连线、筛选后连线；每张连线图最多均匀抽取 100 对，实际计数不受影响。只为执行过的阶段生成图。普通日志与结构化诊断分开；不写标注产物或覆盖原图。
 
-未来按任务 ID 保存原图副本（按需）、特征点、匹配连线、RANSAC 内点、透视预览和迁移预览，使用配置控制并仅写本地 `data/debug/`。普通日志记录开始、完成、失败、耗时及异常；精细指标存独立诊断，不写入最终标注。未来审核页可查看真实指标、失败原因和可视化。当前参数仅用于实验。
+## 下一阶段
+
+在独立 geometry 模块用 RANSAC 从非退化点对估计模板→目标单应矩阵。用目标原图像素计算重投影误差，检查内点数/比例、空间覆盖、点对重复与退化，并用已知变换和独立拍摄的柜体目标图验证。未通过时拒绝标注迁移。后续保留透视四边形，检查边界、面积和形状；按需扩展调试输出和诊断展示。`SuperPointLightGlueMatcher` 仍仅保留架构设想。

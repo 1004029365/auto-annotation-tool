@@ -11,13 +11,13 @@ from app.main import create_app
 def test_default_configuration_loads():
     config = load_algorithm_config(Settings().algorithm_path)
     assert config.matcher == "sift"
-    assert config.matching.ratio_threshold == 0.75
+    assert config.matching.ratio_threshold == 0.65
 
 
 @pytest.mark.parametrize(
     ("old", "new", "bad_field"),
     [
-        ("ratio_threshold: 0.75", "ratio_threshold: 1.5", "ratio_threshold"),
+        ("ratio_threshold: 0.65", "ratio_threshold: 1.5", "ratio_threshold"),
         ("matcher: sift", "matcher: lightglue", "matcher"),
         ("grayscale: true", "greyscale: true", "greyscale"),
         ("clahe_enabled: false", 'clahe_enabled: "false"', "clahe_enabled"),

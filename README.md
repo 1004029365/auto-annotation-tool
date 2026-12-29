@@ -1,6 +1,6 @@
 # 仪表自动标注工具
 
-`auto-annotation-tool` 是一套面向同型号仪表柜图片的本地离线标注工具。本阶段提供工程骨架、算法契约和可连接真实后端的工作台。
+`auto-annotation-tool` 是一套面向同型号仪表柜图片的本地离线标注工具。当前提供工程骨架、工作台以及可独立运行的 SIFT 图片对验证。
 
 需要 Windows PowerShell、Python 3.11、Node.js 22.13+（22.x）或 24.x，以及 npm 10+。首次安装通常需要连接软件包仓库，安装后开发服务和本阶段页面可离线运行。
 
@@ -16,3 +16,16 @@ Python 3.11 不在启动器中时，使用 `.\scripts\setup.ps1 -PythonPath 'D:\
 - 质量检查：`.\scripts\test.ps1`、`.\scripts\lint.ps1`、`.\scripts\build.ps1`
 - 开发入口：[AGENTS.md](AGENTS.md) 与 [项目知识库](docs/README.md)
 - 真实素材和输出放在已忽略的 `data/` 子目录。
+
+从项目根目录运行 SIFT 自匹配（有本地真实模板时）：
+
+```powershell
+Push-Location .\backend
+try {
+    .\.venv\Scripts\python.exe -m app.cli match --template '..\data\templates\cabinet_001\template.jpg' --target '..\data\templates\cabinet_001\template.jpg' --debug
+} finally {
+    Pop-Location
+}
+```
+
+匹配独立目标时将 `--target` 换成自己的图片路径。诊断为 JSON，调试图在本地 `data/debug/`；候选匹配数达标不等同于几何验证或自动标注。详见[算法说明](docs/algorithm.md)。

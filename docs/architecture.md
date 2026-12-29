@@ -11,7 +11,9 @@ flowchart LR
   CLI --> Config
   Python["独立 Python 调用"] --> Core["算法契约"]
   API -. 后续业务服务 .-> Core
-  CLI -. 后续匹配命令 .-> Core
+  CLI --> Pair["图片对验证和诊断"]
+  Pair --> Core
+  Pair --> Debug["独立调试绘图"]
   Core -. 后续编排 .-> Geometry["几何、迁移、质量"]
   Adapter["JSON 适配契约"] --> Model["内部标注模型"]
   Core -. 后续使用 .-> Model
@@ -20,6 +22,6 @@ flowchart LR
 
 当前请求流为工作台 → Pinia → Axios → 开发代理或指定 API 基址 → FastAPI。后端在启动时读取并校验 YAML；系统接口和 CLI 共用环境探测。前端导航使用 hash，便于本地静态托管。开发 CORS 仅允许显式配置的来源。
 
-后续引入应用服务编排读取、预处理、匹配、几何验证、标注变换和质量检测。核心仅使用 Python/NumPy 和具体算法所需库；核心不读外部 JSON、不接收 Web 对象、不访问 SQLite。HTTP 与 CLI 在应用边界适配同一核心。JSON 解析器和生成器共享内部模型，匹配诊断独立于标注导出。
+第 2 阶段由独立图片对流程编排读取、预处理、SIFT 和 FLANN/Ratio Test；CLI 可保存调试图，核心不依赖 FastAPI。后续应用服务再接入几何验证、标注变换和质量检测。核心仅使用 Python/NumPy 和具体算法所需库；核心不读外部 JSON、不接收 Web 对象、不访问 SQLite。HTTP 与 CLI 在应用边界适配同一核心。JSON 解析器和生成器共享内部模型，匹配诊断独立于标注导出。
 
-目录调整：保留有明确职责的算法模块；`repositories` 与 `components/annotation` 使用简短说明保留，未用到的前端 `assets`、`composables`、`utils` 暂不创建。数据目录以 `.gitkeep` 保留；samples 仅有说明，暂无业务样本。新增共用脚本 `scripts/common.ps1` 和用于本机探测的 `app/cli.py`。
+目录调整：保留有明确职责的算法模块；`repositories` 与 `components/annotation` 使用简短说明保留，未用到的前端 `assets`、`composables`、`utils` 暂不创建。数据目录以 `.gitkeep` 保留；samples 仅有说明；真实模板在本地忽略目录，不随仓库分发。新增共用脚本 `scripts/common.ps1` 和用于本机探测的 `app/cli.py`。

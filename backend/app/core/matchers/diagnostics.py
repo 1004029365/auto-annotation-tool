@@ -3,8 +3,11 @@
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from app.core.geometry.types import Homography
+
+ImageRole = Literal["template", "target"]
 
 
 class MatchStage(StrEnum):
@@ -29,6 +32,7 @@ class StageStatus(StrEnum):
 class StageDiagnostics:
     stage: MatchStage
     status: StageStatus
+    image_role: ImageRole | None = None
     input_count: int | None = None
     output_count: int | None = None
     execution_time_ms: float | None = None
@@ -44,6 +48,8 @@ class MatchDiagnostics:
     target_path: Path | None = None
     template_size: tuple[int, int] | None = None
     target_size: tuple[int, int] | None = None
+    template_working_size: tuple[int, int] | None = None
+    target_working_size: tuple[int, int] | None = None
     feature_count_template: int | None = None
     feature_count_target: int | None = None
     initial_match_count: int | None = None
