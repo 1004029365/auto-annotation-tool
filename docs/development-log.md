@@ -1,5 +1,10 @@
 # 开发记录
 
+## 人工开发：接通旋转掩膜
+
+- 用户在 `app/core/preprocessing/masks.py` 使用 OpenCV `boxPoints` 和 `fillPoly` 实现旋转矩形填充，并修正默认 YAML 的旋转条目。
+- AI 验证默认配置、SIFT 使用的掩膜及合成样本端到端输出，记录边界差异、旧测试和代码检查问题。本次只更新文档，保留手写代码和配置。详见[测试报告](test-report.md)。
+
 ## 人工开发：旋转矩形配置
 
 - 用户手写了 `MaskRotatedRectangle`、尺寸校验及掩膜列表的联合类型，并编辑了本地工作区的默认 YAML。保留这两处人工改动。

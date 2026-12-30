@@ -14,7 +14,7 @@ algorithm:
   sift_masks:
     template: 
       exclude:
-        [{ x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.10, angle: 30 },
+        [{ type: 'rotated_rect', cx: 0.5, cy: 0.5, width: 0.5, height: 0.5, angle: 30.0 },
          { x0: 0.0, y0: 0.0, x1: 0.20, y1: 1.0 }]
     target: null
   flann:
