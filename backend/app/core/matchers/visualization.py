@@ -53,17 +53,43 @@ def _draw_matches(
     )
 
 
+def _save_mask_overlays(inspection: SiftPairInspection, directory: Path) -> list[Path]:
+    paths = []
+    for role, image, mask in (
+        ("template", inspection.template_image, inspection.template_mask),
+        ("target", inspection.target_image, inspection.target_mask),
+    ):
+        if image is None or mask is None:
+            continue
+        height, width = image.shape[:2]
+        # 显示实际传给 OpenCV 的掩膜，按最近像素中心回到原图大小。
+        visible = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST_EXACT)
+        canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image.copy()
+        excluded = visible == 0
+        canvas[excluded] = canvas[excluded] * 0.5 + (0, 0, 128)
+        path = directory / f"{role}_mask.png"
+        _write_png(path, canvas)
+        paths.append(path)
+    return paths
+
+
 def save_debug_images(inspection: SiftPairInspection, debug_root: Path) -> tuple[Path, ...]:
     """仅绘制已执行的阶段，返回保存的 PNG 路径；失败抛出 DebugImageError。"""
     result = inspection.result
     diagnostics = result.diagnostics
-    if diagnostics.feature_count_template is None and diagnostics.feature_count_target is None:
+    if (
+        diagnostics.feature_count_template is None
+        and diagnostics.feature_count_target is None
+        and inspection.template_mask is None
+        and inspection.target_mask is None
+    ):
         return ()
 
     paths = []
     try:
         debug_root.mkdir(parents=True, exist_ok=True)
         directory = Path(mkdtemp(prefix="sift-", dir=debug_root))
+        paths.extend(_save_mask_overlays(inspection, directory))
         template_points = _keypoints(result.template_keypoints)
         target_points = _keypoints(result.target_keypoints)
         feature_images = (

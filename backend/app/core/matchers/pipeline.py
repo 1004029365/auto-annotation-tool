@@ -21,6 +21,7 @@ from app.core.preprocessing.images import (
     prepare_image,
     read_image,
 )
+from app.core.preprocessing.masks import build_feature_mask
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,8 @@ class SiftPairInspection:
     template_image: Image | None
     target_image: Image | None
     initial_matches: tuple[FeatureMatch, ...] = ()
+    template_mask: Image | None = None
+    target_mask: Image | None = None
 
 
 @dataclass(slots=True)
@@ -40,6 +43,7 @@ class _ImageState:
     original: Image | None = None
     prepared: PreparedImage | None = None
     features: FeatureSet | None = None
+    mask: Image | None = None
 
     def pixel_count(self) -> int | None:
         image = self.prepared.pixels if self.prepared is not None else self.original
@@ -52,11 +56,18 @@ class _ImageState:
     def preprocess(self, matcher: SIFTMatcher) -> int | None:
         assert self.original is not None
         self.prepared = prepare_image(self.original, matcher.config.preprocessing)
+        masks = matcher.config.sift_masks
+        config = masks.template if self.role == "template" else masks.target
+        self.mask = build_feature_mask(config, self.prepared.working_size)
         return self.pixel_count()
 
     def extract(self, matcher: SIFTMatcher) -> int:
         assert self.prepared is not None
-        self.features = matcher.extract_prepared_features(self.prepared)
+        self.features = (
+            matcher.extract_prepared_features(self.prepared)
+            if self.mask is None
+            else matcher.extract_prepared_features(self.prepared, mask=self.mask)
+        )
         return len(self.features.keypoints)
 
 
@@ -101,6 +112,8 @@ def _run_image_stage(
         if stage == MatchStage.EXTRACT and output_count == 0:
             failure_code = f"{role}_FEATURES_EMPTY"
             failure_reason = f"No SIFT features in {image.role} image"
+            if image.mask is not None:
+                failure_reason += " with its configured mask"
     except ImageReadError as error:
         failure_code, failure_reason = f"{role}_IMAGE_UNREADABLE", str(error)
     except ImagePreprocessingError as error:
@@ -158,7 +171,9 @@ def _finish(
         diagnostics=diagnostics,
         failure_reason=diagnostics.failure_reason,
     )
-    return SiftPairInspection(result, template.original, target.original, initial_matches)
+    return SiftPairInspection(
+        result, template.original, target.original, initial_matches, template.mask, target.mask
+    )
 
 
 def _original_size(image: _ImageState) -> tuple[int, int] | None:

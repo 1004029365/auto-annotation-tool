@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from sift_synthetic import make_texture
+from sift_synthetic import make_target, make_texture
 
 from app.core.matchers.diagnostics import MatchStage
 from app.core.matchers.pipeline import inspect_sift_pair
@@ -110,3 +110,48 @@ def test_cli_reports_real_counts_and_exit_codes(tmp_path):
     report = json.loads(failure.stdout)
     assert report["diagnostics"]["failure_code"] == "TARGET_IMAGE_UNREADABLE"
     assert report["diagnostics"]["ratio_test_match_count"] is None
+
+
+def test_cli_geometry_checks_generated_perspective_pair(tmp_path):
+    template_image = make_texture()
+    target_image, expected_matrix = make_target(template_image, "perspective")
+    template = write_image(tmp_path / "template.png", template_image)
+    target = write_image(tmp_path / "target.png", target_image)
+    backend = Path(__file__).resolve().parents[1]
+    command = [
+        sys.executable,
+        "-m",
+        "app.cli",
+        "match",
+        "--geometry",
+        "--no-debug",
+        "--template",
+        str(template),
+        "--target",
+        str(target),
+    ]
+    success = subprocess.run(command, cwd=backend, capture_output=True, check=True)
+    report = json.loads(success.stdout)
+    assert report["status"] == "verified"
+    diagnostics = report["diagnostics"]
+    assert diagnostics["inlier_ratio"] > 0.5
+    assert diagnostics["reprojection_error"] < 1
+    assert report["geometry"]["p95_reprojection_error"] <= 3
+    probes = np.float64([[[44, 52], [590, 398], [325, 231]]])
+    expected = cv2.perspectiveTransform(probes, expected_matrix)
+    projected = cv2.perspectiveTransform(probes, np.float64(diagnostics["homography_matrix"]))
+    assert np.linalg.norm(projected - expected, axis=2).max() < 2
+
+    config = tmp_path / "strict-coverage.yaml"
+    defaults = (backend.parent / "config" / "algorithm.yaml").read_text(encoding="utf-8")
+    config.write_text(
+        defaults.replace("min_inlier_coverage: 0.05", "min_inlier_coverage: 1.0"), encoding="utf-8"
+    )
+    failure = subprocess.run(
+        [*command, "--config", str(config)], cwd=backend, capture_output=True, check=False
+    )
+    assert failure.returncode == 2
+    report = json.loads(failure.stdout)
+    assert report["status"] == "failed"
+    assert report["diagnostics"]["homography_matrix"] is None
+    assert report["diagnostics"]["failure_code"] == "HOMOGRAPHY_COVERAGE_INSUFFICIENT"

@@ -88,8 +88,17 @@ class SIFTMatcher(FeatureMatcher):
         """从原始 uint8 灰度或 BGR 图提取 SIFT；坐标为原图像素，空图案返回空集。"""
         return self.extract_prepared_features(prepare_image(image, self.config.preprocessing))
 
-    def extract_prepared_features(self, image: PreparedImage) -> FeatureSet:
-        """在工作图运行 SIFT，把特征点映射回原图，保持描述子行顺序。"""
+    def extract_prepared_features(
+        self, image: PreparedImage, *, mask: Image | None = None
+    ) -> FeatureSet:
+        """在工作图运行 SIFT；mask 为同尺寸 uint8 单通道，非零像素允许点中心。
+
+        输出原图坐标并保留描述子行顺序；掩膜尺寸或类型错误抛出 FeatureExtractionError。
+        """
+        if mask is not None and (mask.dtype != np.uint8 or mask.shape != image.pixels.shape[:2]):
+            raise FeatureExtractionError(
+                "Expected a uint8 single-channel mask at working image size"
+            )
         parameters = self.config.sift
         try:
             detector = cv2.SIFT_create(
@@ -98,7 +107,7 @@ class SIFTMatcher(FeatureMatcher):
                 edgeThreshold=parameters.edge_threshold,
                 sigma=parameters.sigma,
             )
-            keypoints, descriptors = detector.detectAndCompute(image.pixels, None)
+            keypoints, descriptors = detector.detectAndCompute(image.pixels, mask)
         except cv2.error as error:
             raise FeatureExtractionError(f"OpenCV SIFT extraction failed: {error}") from error
         if not keypoints and descriptors is None:

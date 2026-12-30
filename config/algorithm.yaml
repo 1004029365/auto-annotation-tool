@@ -10,6 +10,13 @@ algorithm:
     contrast_threshold: 0.04
     edge_threshold: 10
     sigma: 1.6
+  # Optional per-image SIFT masks; see docs/algorithm.md for region syntax.
+  sift_masks:
+    template: 
+      exclude:
+        [{ x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.10, angle: 30 },
+         { x0: 0.0, y0: 0.0, x1: 0.20, y1: 1.0 }]
+    target: null
   flann:
     trees: 5
     checks: 50
@@ -23,6 +30,7 @@ algorithm:
   quality:
     min_inlier_ratio: 0.5
     min_inlier_count: 15
+    min_inlier_coverage: 0.05
   debug:
     save_match_image: true
     save_annotation_preview: true

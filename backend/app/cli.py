@@ -12,6 +12,7 @@ from app.config.settings import PROJECT_ROOT, Settings
 from app.core.matchers.pipeline import inspect_sift_pair
 from app.core.matchers.sift import SIFTMatcher
 from app.core.matchers.visualization import DebugImageError, save_debug_images
+from app.services.pair_geometry import validate_pair_geometry
 from app.services.system import get_system_info
 from app.utils.logging import configure_logging
 
@@ -26,6 +27,7 @@ def _parse_args() -> argparse.Namespace:
     match = commands.add_parser("match", help="Run SIFT + FLANN on two local images")
     match.add_argument("--template", type=Path, required=True)
     match.add_argument("--target", type=Path, required=True)
+    match.add_argument("--geometry", action="store_true", help="Also validate RANSAC geometry")
     match.add_argument(
         "--config", type=Path, help="Override the algorithm YAML for this invocation"
     )
@@ -41,6 +43,9 @@ def _parse_args() -> argparse.Namespace:
 def _run_match(arguments: argparse.Namespace, config: AlgorithmConfig) -> int:
     inspection = inspect_sift_pair(arguments.template, arguments.target, SIFTMatcher(config))
     result = inspection.result
+    diagnostics, geometry = result.diagnostics, None
+    if arguments.geometry:
+        diagnostics, geometry = validate_pair_geometry(result, config.ransac, config.quality)
     save_debug = config.debug.save_match_image if arguments.debug is None else arguments.debug
     debug_images: tuple[Path, ...] = ()
     debug_error = None
@@ -52,16 +57,20 @@ def _run_match(arguments: argparse.Namespace, config: AlgorithmConfig) -> int:
             logger.error("%s", error)
 
     report = {
-        "status": "matched" if result.failure_reason is None else "failed",
+        "status": ("verified" if arguments.geometry else "matched")
+        if diagnostics.failure_reason is None
+        else "failed",
         "algorithm": result.algorithm,
-        "diagnostics": asdict(result.diagnostics),
+        "diagnostics": asdict(diagnostics),
         "debug_images": debug_images,
         "debug_error": debug_error,
     }
-    sys.stdout.write(json.dumps(report, indent=2, default=str) + "\n")
+    if arguments.geometry:
+        report["geometry"] = asdict(geometry) if geometry is not None else None
+    sys.stdout.write(json.dumps(report, indent=2, default=str, allow_nan=False) + "\n")
     if debug_error is not None:
         return 1
-    return 2 if result.failure_reason else 0
+    return 2 if diagnostics.failure_reason else 0
 
 
 def main() -> int:

@@ -1,5 +1,21 @@
 # 开发记录
 
+## 人工开发：旋转矩形配置
+
+- 用户手写了 `MaskRotatedRectangle`、尺寸校验及掩膜列表的联合类型，并编辑了本地工作区的默认 YAML。保留这两处人工改动。
+- AI 复核了独立模型、整份 YAML 和栅格化的行为，结果同步到[算法说明](algorithm.md)与[测试报告](test-report.md)。此次仅记录现状；旋转栅格化未实现。
+
+## SIFT 可选掩膜
+
+- `algorithm.sift_masks` 分别配置模板、目标的有效矩形和排除矩形。图片对流程按工作图像素中心生成掩膜，SIFT 原生处理，调试图标记排除区域。
+- 新增配置、缩放、双侧独立掩膜、空掩膜结果及合成斜拍误配测试。合成图对比和真实模板派生图对比在本地忽略目录；未修改原图或标注。详见[测试报告](test-report.md)。
+
+## 第 3 阶段：RANSAC 与单应性验证
+
+- `core/geometry/homography.py`：拟合模板→目标矩阵、排除重复端点与退化点集，并用目标原图像素复核内点。
+- `core/quality/geometry.py` 和 `services/pair_geometry.py`：用内点数、比例、双方空间覆盖及投影有效性把关；失败时不输出矩阵。
+- CLI 增加可选 `--geometry`；新增合成数据的几何、失败门槛及 CLI 测试。只读复核真实模板自匹配与已有派生图，未找到独立目标。实际结果见[测试报告](test-report.md)。
+
 ## 第 2 阶段：SIFT 特征匹配
 
 - `core/preprocessing/images.py`：Unicode 路径图像解码、灰度、等比缩放、可选 CLAHE 和像素恢复。

@@ -4,13 +4,26 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    ValidationError,
+    model_validator,
+)
 
 Probability = Annotated[float, Field(gt=0, lt=1)]
+
 InlierRatio = Annotated[float, Field(ge=0, le=1)]
 GeometricPointCount = Annotated[int, Field(ge=4)]
 
+# 人工新增的代码,
+# Pydantic 中的 gt、ge、lt、le 分别表示大于、大于等于、小于、小于等于
+NormalizedSize = Annotated[float, Field(gt=0, le=1)]
 
+# 继承统一的配置校验规则
 class ConfigSection(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
@@ -33,6 +46,43 @@ class FlannConfig(ConfigSection):
     checks: PositiveInt
 
 
+class MaskRectangle(ConfigSection):
+    """按原图宽高归一化的矩形边界。"""
+
+    x0: InlierRatio
+    y0: InlierRatio
+    x1: InlierRatio
+    y1: InlierRatio
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "MaskRectangle":
+        if self.x0 >= self.x1 or self.y0 >= self.y1:
+            raise ValueError("Mask rectangle requires x0 < x1 and y0 < y1")
+        return self
+    
+# 人工新增的代码
+# 用于描述一个可以旋转的矩形遮罩区域，ConfigSection是父类，说明继承于它
+class MaskRotatedRectangle(ConfigSection):
+    """按原图宽高归一化的旋转矩阵"""
+    type: Literal["rotated_rect"] 
+    cx: InlierRatio # cx 矩形中心的中心坐标，使用归一化坐标
+    cy: InlierRatio
+    width: NormalizedSize
+    height: NormalizedSize
+    angle: float = 0.0
+
+# 人工修改过的
+# 创建一个专门管理特征遮罩的配置对象
+class FeatureMaskConfig(ConfigSection):
+    include: list[MaskRectangle | MaskRotatedRectangle] = Field(default_factory=list)
+    exclude: list[MaskRectangle | MaskRotatedRectangle] = Field(default_factory=list)
+
+
+class SiftMasksConfig(ConfigSection):
+    template: FeatureMaskConfig | None = None
+    target: FeatureMaskConfig | None = None
+
+
 class MatchingConfig(ConfigSection):
     ratio_threshold: Probability
     min_good_matches: GeometricPointCount
@@ -47,6 +97,7 @@ class RansacConfig(ConfigSection):
 class QualityConfig(ConfigSection):
     min_inlier_ratio: InlierRatio
     min_inlier_count: GeometricPointCount
+    min_inlier_coverage: InlierRatio = 0.05
 
 
 class DebugConfig(ConfigSection):
@@ -58,6 +109,7 @@ class AlgorithmConfig(ConfigSection):
     matcher: Literal["sift"]
     preprocessing: PreprocessingConfig
     sift: SiftConfig
+    sift_masks: SiftMasksConfig = Field(default_factory=SiftMasksConfig)
     flann: FlannConfig
     matching: MatchingConfig
     ransac: RansacConfig

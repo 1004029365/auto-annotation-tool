@@ -2,11 +2,9 @@ import numpy as np
 import pytest
 
 from app.core.annotation.transform import transform_polygon
-from app.core.geometry.homography import estimate_homography
 from app.core.matchers.base import FeatureSet
 from app.core.matchers.diagnostics import MatchStage
 from app.core.matchers.sift import SIFTMatcher
-from app.core.quality.geometry import evaluate_inlier_quality
 
 
 def test_no_feature_case_fails_explicitly():
@@ -21,15 +19,9 @@ def test_no_feature_case_fails_explicitly():
     assert result.diagnostics.ratio_test_match_count is None
 
 
-def test_future_geometry_and_annotation_remain_unimplemented():
-    with pytest.raises(NotImplementedError, match="Homography"):
-        estimate_homography(
-            (), (), reprojection_threshold=3.0, max_iterations=2000, confidence=0.995
-        )
+def test_annotation_transform_remains_unimplemented():
     with pytest.raises(NotImplementedError, match="polygon"):
         transform_polygon((), ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
-    with pytest.raises(NotImplementedError, match="quality"):
-        evaluate_inlier_quality(0, 0, min_inlier_count=15, min_inlier_ratio=0.5)
 
 
 def test_single_target_neighbor_is_counted_but_not_accepted():

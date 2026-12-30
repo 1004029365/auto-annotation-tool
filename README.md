@@ -28,4 +28,4 @@ try {
 }
 ```
 
-匹配独立目标时将 `--target` 换成自己的图片路径。诊断为 JSON，调试图在本地 `data/debug/`；候选匹配数达标不等同于几何验证或自动标注。详见[算法说明](docs/algorithm.md)。
+匹配独立目标时将 `--target` 换成自己的图片路径。添加 `--geometry` 可用 RANSAC 验证单应矩阵；通过时 JSON 报告 `status: verified`。可在 YAML 中独立配置模板与目标的 SIFT 有效区域和排除区域（通过 `--config` 使用）。诊断为 JSON，调试图在本地 `data/debug/`。几何检查不生成标注。详见[算法说明](docs/algorithm.md)。

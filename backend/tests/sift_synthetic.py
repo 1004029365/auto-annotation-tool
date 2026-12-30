@@ -68,6 +68,13 @@ def make_target(image: Image, scenario: str) -> tuple[Image, np.ndarray]:
             [(33, 24), (width - 41, 8), (width - 5, height - 32), (12, height - 8)]
         )
         matrix = cv2.getPerspectiveTransform(source, corners)
+    elif scenario == "oblique":
+        source = np.float32([(0, 0), (width - 1, 0), (width - 1, height - 1), (0, height - 1)])
+        corners = np.float32([(88, 30), (width - 95, 90), (width - 15, height - 27), (5, 380)])
+        matrix = cv2.getPerspectiveTransform(source, corners)
+    elif scenario == "uneven_light":
+        ramp = np.linspace(0.38, 1.12, width)[None, :, None]
+        return np.clip(image * ramp + 13, 0, 255).astype(np.uint8), matrix
     elif scenario == "brightness":
         target = np.clip(image.astype(np.float32) * 0.65 + 38, 0, 255).astype(np.uint8)
         return target, matrix
@@ -84,6 +91,32 @@ def make_target(image: Image, scenario: str) -> tuple[Image, np.ndarray]:
     else:
         matrix[:2, 2] = (13, 17)
     return cv2.warpPerspective(image, matrix, (width, height), borderValue=(34, 34, 34)), matrix
+
+
+def make_watermarked_pair(scenario: str) -> tuple[Image, Image, np.ndarray]:
+    """合成柜体纹理随场景变换，画幅上的固定字样不随场景移动。"""
+    template = make_texture()
+    template[:62] = 34
+    template[398:] = 34
+    target, matrix = make_target(template, scenario)
+    for image in (template, target):
+        for y_coord, text_line in (
+            (29, "CAMERA 12  |  2030-05-01  08:45:26"),
+            (56, "RECORD 45061 / CHANNEL 07"),
+            (424, "DEVICE ID 907552 / STATION 105"),
+            (452, "SYSTEM MONITOR  #0123456789"),
+        ):
+            cv2.putText(
+                image,
+                text_line,
+                (15, y_coord),
+                cv2.FONT_HERSHEY_DUPLEX,
+                0.72,
+                (243, 243, 243),
+                1,
+                cv2.LINE_AA,
+            )
+    return template, target, matrix
 
 
 def correspondence_errors(result: MatchResult, matrix: np.ndarray) -> np.ndarray:
