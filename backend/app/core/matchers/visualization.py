@@ -6,7 +6,7 @@ from tempfile import mkdtemp
 import cv2
 
 from app.core.geometry.types import PixelPoint
-from app.core.matchers.base import FeatureMatch
+from app.core.matchers.base import FeatureMatch, MatchResult
 from app.core.matchers.pipeline import SiftPairInspection
 from app.core.preprocessing.images import Image
 
@@ -61,19 +61,84 @@ def _save_mask_overlays(inspection: SiftPairInspection, directory: Path) -> list
     ):
         if image is None or mask is None:
             continue
-        height, width = image.shape[:2]
-        # 显示实际传给 OpenCV 的掩膜，按最近像素中心回到原图大小。
-        visible = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST_EXACT)
-        canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image.copy()
-        excluded = visible == 0
-        canvas[excluded] = canvas[excluded] * 0.5 + (0, 0, 128)
         path = directory / f"{role}_mask.png"
+        _write_png(path, _overlay(image, mask))
+        paths.append(path)
+    return paths
+
+
+def _overlay(image: Image, mask: Image) -> Image:
+    height, width = image.shape[:2]
+    # 显示工作图掩膜，按最近像素中心回到原图大小。
+    visible = cv2.resize(mask, (width, height), interpolation=cv2.INTER_NEAREST_EXACT)
+    canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image.copy()
+    excluded = visible == 0
+    canvas[excluded] = canvas[excluded] * 0.5 + (0, 0, 128)
+    return canvas
+
+
+def _save_refinement_debug(
+    inspection: SiftPairInspection,
+    directory: Path,
+    projected_mask: Image | None,
+    combined_mask: Image | None,
+    refined_match: MatchResult | None,
+) -> list[Path]:
+    paths = []
+    template, target = inspection.template_image, inspection.target_image
+    if target is not None and projected_mask is not None:
+        mask_path = directory / "target_propagated_mask.png"
+        overlay_path = directory / "target_propagated_mask_overlay.png"
+        _write_png(mask_path, projected_mask)
+        _write_png(overlay_path, _overlay(target, projected_mask))
+        paths.extend((mask_path, overlay_path))
+    if combined_mask is not None:
+        combined_path = directory / "target_combined_mask.png"
+        _write_png(combined_path, combined_mask)
+        paths.append(combined_path)
+    if (
+        target is not None
+        and refined_match is not None
+        and refined_match.diagnostics.feature_count_target is not None
+    ):
+        points = _keypoints(refined_match.target_keypoints)
+        path = directory / "target_refined_keypoints.png"
+        _write_png(path, cv2.drawKeypoints(target, points, None, color=(64, 220, 64)))
+        paths.append(path)
+        effective_mask = combined_mask if combined_mask is not None else projected_mask
+        if effective_mask is not None:
+            path = directory / "target_refined_keypoints_overlay.png"
+            canvas = _overlay(target, effective_mask)
+            _write_png(path, cv2.drawKeypoints(canvas, points, None, color=(64, 220, 64)))
+            paths.append(path)
+    if (
+        template is not None
+        and target is not None
+        and refined_match is not None
+        and refined_match.diagnostics.ratio_test_match_count is not None
+    ):
+        path = directory / "refined_matches.png"
+        canvas = _draw_matches(
+            template,
+            target,
+            _keypoints(refined_match.template_keypoints),
+            _keypoints(refined_match.target_keypoints),
+            refined_match.matches,
+        )
         _write_png(path, canvas)
         paths.append(path)
     return paths
 
 
-def save_debug_images(inspection: SiftPairInspection, debug_root: Path) -> tuple[Path, ...]:
+def save_debug_images(
+    inspection: SiftPairInspection,
+    debug_root: Path,
+    *,
+    label_initial_target: bool = False,
+    projected_mask: Image | None = None,
+    combined_mask: Image | None = None,
+    refined_match: MatchResult | None = None,
+) -> tuple[Path, ...]:
     """仅绘制已执行的阶段，返回保存的 PNG 路径；失败抛出 DebugImageError。"""
     result = inspection.result
     diagnostics = result.diagnostics
@@ -104,8 +169,13 @@ def save_debug_images(inspection: SiftPairInspection, debug_root: Path) -> tuple
         for role, image, points, count in feature_images:
             if image is not None and count is not None:
                 path = directory / f"{role}_keypoints.png"
-                _write_png(path, cv2.drawKeypoints(image, points, None, color=(64, 220, 64)))
+                canvas = cv2.drawKeypoints(image, points, None, color=(64, 220, 64))
+                _write_png(path, canvas)
                 paths.append(path)
+                if role == "target" and label_initial_target:
+                    path = directory / "target_initial_keypoints.png"
+                    _write_png(path, canvas)
+                    paths.append(path)
 
         if inspection.template_image is not None and inspection.target_image is not None:
             match_images = (
@@ -128,6 +198,11 @@ def save_debug_images(inspection: SiftPairInspection, debug_root: Path) -> tuple
                     )
                     _write_png(path, canvas)
                     paths.append(path)
+        paths.extend(
+            _save_refinement_debug(
+                inspection, directory, projected_mask, combined_mask, refined_match
+            )
+        )
     except (OSError, cv2.error) as error:
         raise DebugImageError(f"Cannot save debug images under {debug_root}: {error}") from error
     return tuple(paths)

@@ -18,6 +18,7 @@
 algorithm:
   # 其余字段沿用 config/algorithm.yaml
   sift_masks:
+    template_enabled: true
     template:
       include:
         - {x0: 0.07, y0: 0.13, x1: 0.93, y1: 0.86}
@@ -29,6 +30,8 @@ algorithm:
 ```
 
 `include` 取并集，省略或空列表表示从全图开始；随后扣除全部 `exclude`，重叠处以排除为准。两张图可以各自省略或设为 `null`；单侧没有任何矩形时向 OpenCV 传 `None`，走原有提取路径。区域必须有正宽高。过窄区域在缩小后可能没有覆盖任何工作图像素；没有检测到允许的点时，沿用该侧 `*_FEATURES_EMPTY`，提示已使用配置掩膜。
+
+`algorithm.sift_masks.template_enabled` 默认是 `true`。设为 `false` 会保留 `template` 下的区域配置，但模板 SIFT 使用全图，手动目标蒙版仍然生效。即使开启了自动迁移，也会跳过蒙版投影和二次匹配；首轮几何验证通过时直接采用 H1，诊断会注明模板蒙版已关闭。
 
 按工作图每轴实际尺寸将归一化边界映射到像素中心，生成同工作图大小的单通道 `uint8` 掩膜（允许为 255，排除为 0），交给 OpenCV `detectAndCompute`。不改图像像素，输出点仍恢复为原图坐标。OpenCV 掩膜筛选的是关键点中心，邻域可能跨过边界；对水印和变化的屏幕边缘可留缓冲。掩膜不是语义检测，也不会随旋钮或柜体的位置自动移动。
 
@@ -48,6 +51,42 @@ algorithm:
 人工实现位于 `app/core/preprocessing/masks.py`。旋转矩形在工作图像素空间以自身中心旋转，传给 OpenCV `boxPoints` 的角度单位是度；在 x 向右、y 向下的图像中，正值使横向边向右下方倾斜。顶点取整后用 `fillPoly` 填充，超出图像部分裁掉。普通矩形仍使用原有半开切片，排除区域仍优先。
 
 当前实现先把中心和宽高换算到工作图，再按给定角度旋转。两个轴的缩放比例因工作尺寸取整而不完全相同时，它与在原图中旋转后再逐轴映射的结果会略有差异。`fillPoly` 包含多边形边缘，零角的旋转版本也不保证和普通矩形逐像素一致。实测边界差异见[测试报告](test-report.md)。
+
+### 自动迁移与可选二次匹配
+
+首轮照常使用模板掩膜和可选手动目标掩膜，目标默认为无遮罩。CLI 启用 `algorithm.mask_propagation.enabled` 时会自动运行几何验证，只有通过验证的模板原图→目标原图矩阵 H1 才可用于迁移。
+
+已有的普通、旋转矩形生成器仍负责模板工作图栅格化。对任一边，设 `A` 为工作图→原图的仿射矩阵；每轴使用实际尺寸之比 `s = 原图尺寸 / 工作图尺寸`，像素中心映射为 `原图 = s × 工作图 + (s − 1) / 2`。因此用于投影的矩阵为 `inv(A_target) @ H1 @ A_template`。`warpPerspective` 在目标工作图尺寸下做最近邻采样，越界填 0，保留 0/255 单通道 `uint8`，不重拟合矩形、不改图像。若有手动目标掩膜，有效区域取两者交集；手动配置和首轮结果保持原样。
+
+`refine_matching: true` 时复用首轮模板点、描述子和已预处理的目标图，只用有效掩膜重提目标点，再执行 FLANN、Ratio Test 和同样的几何验证得到 H2。投影或交集没有允许像素时不执行二轮。H2 验证通过后，还需满足以下比较规则：
+
+- 在模板原图四角、四边中点和中心，H1/H2 投影差异均不得超过 `ransac.reprojection_threshold`（目标原图像素）。
+- 二轮的内点数、模板覆盖率和目标覆盖率分别至少保留首轮的 80%；内点比例不得下降超过 5 个百分点；中位数及 P95 重投影误差分别不得增加超过 `max(0.25 px, 首轮值 × 20%)`。
+- 同时至少一项有明显改善：内点数或一侧覆盖率增加 ≥10%（相对值），内点比例增加 ≥3 个百分点，或中位数/P95 误差减少 ≥`max(0.15 px, 首轮值 × 20%)`。
+
+这些是保守的实验门槛。两轮误差和覆盖率分别基于各自通过的内点，指标仅用于筛选候选。默认在无模板掩膜、迁移失败、H2 失败或比较未通过时保留 H1，并给出原因；`fallback_to_initial: false` 将这些情况视为失败，退出码为 2，顶层不提供矩阵。H1 失败时直接终止，二次匹配关闭时成功迁移后直接采用 H1。调试掩膜始终来自 H1，选择 H2 后不会重投影或迭代。
+
+默认 `enabled: false`（也可省略整个段落），保留旧的 JSON、CLI 和调试输出。设 `enabled: true, refine_matching: false` 仅迁移，两个字段均为 `true` 则尝试二次匹配。启用时，JSON 的 `mask_propagation` 记录迁移状态、原始投影和交集的允许像素比例、是否应用手动掩膜、两轮的耗时/特征数/内点数与比例/中位误差/P95/覆盖率，以及各自通过验证的矩阵。二轮耗时从重提目标特征开始，包含匹配、拟合和验证；未执行或未取得的指标为 null。最终矩阵、选用轮次、选择或回退原因也在该段中；顶层 `diagnostics` 和 `geometry` 对应最终选用轮次。
+
+调试模式保留 `initial_matches.png`（首轮初始近邻）和 `ratio_matches.png`（首轮 Ratio Test 后）。旧 `target_keypoints.png` 始终是首轮点；启用迁移时另存同内容的 `target_initial_keypoints.png`。投影后输出 `target_propagated_mask.png`（目标工作图二值掩膜）和 `target_propagated_mask_overlay.png`（目标原图排除区叠图）。二轮取得提取结果后输出 `target_refined_keypoints.png` 与 `target_refined_keypoints_overlay.png`，即使最后回退到 H1 也保留二轮调试图。若有手动蒙版，二轮点位叠图使用交集，并另存 `target_combined_mask.png`。二轮执行过 Ratio Test 时另存 `refined_matches.png`。
+
+`mask_propagation` 的 `initial_target_feature_count` 和 `refined_target_feature_count` 分别统计两轮目标点数。`refined_target_excluded_count` 把每个二轮目标点从原图逆换到工作图：每轴 `工作坐标 = (原图坐标 + 0.5) × 工作尺寸 / 原图尺寸 − 0.5`，再按 OpenCV 像素索引检查实际传给 SIFT 的蒙版，越界也计为排除。正常为 0；没有取得二轮目标特征时为 null。`refinement_status` 表示二轮匹配和几何验证的状态，与是否选用 H2 不同；`fallback_used`、`fallback_reason` 和 `selected_pass` 记录最终选择。
+
+用同一份配置做对照时，`--mask-propagation` 强制开启自动迁移，`--no-mask-propagation` 强制关闭；都只影响本次命令。不传开关则按 YAML。关闭会跳过自动投影和二次匹配，模板蒙版和手动目标蒙版仍正常使用。开启后的二轮仍由 YAML 的 `refine_matching` 控制。
+
+从仓库根目录运行以下对照命令（确认或替换实拍目标文件名）。两次都带 `--geometry`，便于比较几何指标：
+
+```powershell
+Push-Location backend
+$pair = @('--template', '../data/templates/cabinet_001/template.jpg',
+          '--target', '../data/targets/cabinet_001/000001.jpg',
+          '--config', '../config/algorithm.yaml', '--geometry', '--debug')
+.\.venv\Scripts\python.exe -m app.cli match @pair --no-mask-propagation
+.\.venv\Scripts\python.exe -m app.cli match @pair --mask-propagation
+Pop-Location
+```
+
+每次调试分别写入新的 `data/debug/sift-*/` 目录，路径见 JSON 的 `debug_images`。检查柜体边缘、屏显和固定水印附近的叠图，结合内点覆盖、误差及选择原因判断；`--no-debug` 只输出 JSON。若还需对比仅迁移和启用二轮，可把 YAML 复制到本地忽略目录后调整 `refine_matching`，再通过 `--config` 指定该副本。
 
 ## 可观测性与 CLI
 

@@ -22,6 +22,7 @@ from app.core.preprocessing.masks import build_feature_mask
 def _config_file(path, *, template=None, target=None):
     config = yaml.safe_load(Settings().algorithm_path.read_text(encoding="utf-8"))
     config["algorithm"]["sift_masks"] = {"template": template, "target": target}
+    config["algorithm"]["mask_propagation"] = {"enabled": False}
     config["algorithm"]["preprocessing"]["max_image_size"] = 333
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path

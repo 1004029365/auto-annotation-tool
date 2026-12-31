@@ -2,21 +2,11 @@
 
 from math import ceil
 
-import numpy as np
-
-from app.config.algorithm import FeatureMaskConfig, MaskRectangle
-from app.core.preprocessing.images import Image, ImageSize
-
 import cv2
 import numpy as np
 
-from app.config.algorithm import (
-    FeatureMaskConfig,
-    MaskRectangle,
-    MaskRotatedRectangle
-)
+from app.config.algorithm import FeatureMaskConfig, MaskRectangle, MaskRotatedRectangle
 from app.core.preprocessing.images import Image, ImageSize
-
 
 
 def build_feature_mask(config: FeatureMaskConfig | None, working_size: ImageSize) -> Image | None:
@@ -31,7 +21,7 @@ def build_feature_mask(config: FeatureMaskConfig | None, working_size: ImageSize
     width, height = working_size
     mask = np.full((height, width), 0 if config.include else 255, dtype=np.uint8)
     for region in config.include:
-        _fill_region(mask, region, working_size,255)
+        _fill_region(mask, region, working_size, 255)
         # mask[_region_slices(region, working_size)] = 255
     for region in config.exclude:
         _fill_region(mask, region, working_size, 0)
@@ -46,6 +36,7 @@ def _region_slices(region: MaskRectangle, working_size: ImageSize) -> tuple[slic
         slice(ceil(region.y0 * height - 0.5), ceil(region.y1 * height - 0.5)),
         slice(ceil(region.x0 * width - 0.5), ceil(region.x1 * width - 0.5)),
     )
+
 
 # 人工添加旋转矩阵顶点计算函数
 def _rotated_rect_points(
@@ -70,6 +61,8 @@ def _rotated_rect_points(
     points = cv2.boxPoints(rect)
 
     return np.rint(points).astype(np.int32)
+
+
 # 人工添加：新增统一的区域填充函数
 def _fill_region(
     mask: Image,

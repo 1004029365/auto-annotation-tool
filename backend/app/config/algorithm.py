@@ -23,6 +23,7 @@ GeometricPointCount = Annotated[int, Field(ge=4)]
 # Pydantic 中的 gt、ge、lt、le 分别表示大于、大于等于、小于、小于等于
 NormalizedSize = Annotated[float, Field(gt=0, le=1)]
 
+
 # 继承统一的配置校验规则
 class ConfigSection(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
@@ -59,17 +60,20 @@ class MaskRectangle(ConfigSection):
         if self.x0 >= self.x1 or self.y0 >= self.y1:
             raise ValueError("Mask rectangle requires x0 < x1 and y0 < y1")
         return self
-    
+
+
 # 人工新增的代码
 # 用于描述一个可以旋转的矩形遮罩区域，ConfigSection是父类，说明继承于它
 class MaskRotatedRectangle(ConfigSection):
     """按原图宽高归一化的旋转矩阵"""
-    type: Literal["rotated_rect"] 
-    cx: InlierRatio # cx 矩形中心的中心坐标，使用归一化坐标
+
+    type: Literal["rotated_rect"]
+    cx: InlierRatio  # cx 矩形中心的中心坐标，使用归一化坐标
     cy: InlierRatio
     width: NormalizedSize
     height: NormalizedSize
     angle: float = 0.0
+
 
 # 人工修改过的
 # 创建一个专门管理特征遮罩的配置对象
@@ -79,8 +83,15 @@ class FeatureMaskConfig(ConfigSection):
 
 
 class SiftMasksConfig(ConfigSection):
+    template_enabled: bool = True
     template: FeatureMaskConfig | None = None
     target: FeatureMaskConfig | None = None
+
+
+class MaskPropagationConfig(ConfigSection):
+    enabled: bool = False
+    refine_matching: bool = False
+    fallback_to_initial: bool = True
 
 
 class MatchingConfig(ConfigSection):
@@ -110,6 +121,7 @@ class AlgorithmConfig(ConfigSection):
     preprocessing: PreprocessingConfig
     sift: SiftConfig
     sift_masks: SiftMasksConfig = Field(default_factory=SiftMasksConfig)
+    mask_propagation: MaskPropagationConfig = Field(default_factory=MaskPropagationConfig)
     flann: FlannConfig
     matching: MatchingConfig
     ransac: RansacConfig

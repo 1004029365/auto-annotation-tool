@@ -1,6 +1,6 @@
 """独立 SIFT 图片对验证流程，汇总各阶段实测数据。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from time import perf_counter
 
@@ -34,6 +34,7 @@ class SiftPairInspection:
     initial_matches: tuple[FeatureMatch, ...] = ()
     template_mask: Image | None = None
     target_mask: Image | None = None
+    _refinement_inputs: "_RefinementInputs | None" = field(default=None, repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -57,6 +58,8 @@ class _ImageState:
         assert self.original is not None
         self.prepared = prepare_image(self.original, matcher.config.preprocessing)
         masks = matcher.config.sift_masks
+        if self.role == "template" and not masks.template_enabled:
+            return self.pixel_count()
         config = masks.template if self.role == "template" else masks.target
         self.mask = build_feature_mask(config, self.prepared.working_size)
         return self.pixel_count()
@@ -69,6 +72,12 @@ class _ImageState:
             else matcher.extract_prepared_features(self.prepared, mask=self.mask)
         )
         return len(self.features.keypoints)
+
+
+@dataclass(frozen=True, slots=True)
+class _RefinementInputs:
+    template: _ImageState
+    target: _ImageState
 
 
 def inspect_sift_pair(
@@ -86,6 +95,35 @@ def inspect_sift_pair(
             if stage_report.status == StageStatus.FAILED:
                 return _finish(start, template, target, tuple(stages))
 
+    inspection = _match_pair(start, template, target, matcher, stages)
+    propagation = matcher.config.mask_propagation
+    if propagation.enabled and propagation.refine_matching and not inspection.result.failure_reason:
+        return replace(inspection, _refinement_inputs=_RefinementInputs(template, target))
+    return inspection
+
+
+def refine_sift_pair(
+    initial: SiftPairInspection, matcher: SIFTMatcher, target_mask: Image
+) -> MatchResult:
+    """复用首轮模板特征及目标工作图，用给定的目标工作图掩膜重跑目标 SIFT 和匹配。"""
+    inputs = initial._refinement_inputs
+    if inputs is None:
+        raise ValueError("Refinement requires a successful initial match with refinement enabled")
+    start = perf_counter()
+    target = replace(inputs.target, mask=target_mask, features=None)
+    stage = _run_image_stage(MatchStage.EXTRACT, target, matcher)
+    if stage.status == StageStatus.FAILED:
+        return _finish(start, inputs.template, target, (stage,)).result
+    return _match_pair(start, inputs.template, target, matcher, [stage]).result
+
+
+def _match_pair(
+    start: float,
+    template: _ImageState,
+    target: _ImageState,
+    matcher: SIFTMatcher,
+    stages: list[StageDiagnostics],
+) -> SiftPairInspection:
     assert template.features is not None and target.features is not None
     details = matcher.match_with_candidates(template.features, target.features)
     stages.extend(details.result.diagnostics.stages)

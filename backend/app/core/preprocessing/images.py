@@ -32,14 +32,20 @@ class PreparedImage:
 
     def to_original(self, working_point: PixelPoint) -> PixelPoint:
         """将工作图中的浮点像素中心映射到原图坐标。"""
-        working_x, working_y = working_point
-        original_width, original_height = self.original_size
-        working_width, working_height = self.working_size
-        # resize 按像素中心采样；整数尺寸取整后，两个轴的实际比例可能略不同。
-        return (
-            (working_x + 0.5) * original_width / working_width - 0.5,
-            (working_y + 0.5) * original_height / working_height - 0.5,
-        )
+        return working_to_original(working_point, self.original_size, self.working_size)
+
+
+def working_to_original(
+    point: PixelPoint, original_size: ImageSize, working_size: ImageSize
+) -> PixelPoint:
+    """将工作图像素中心映射到原图；尺寸按 (宽, 高)，各轴使用实际尺寸。"""
+    x, y = point
+    original_width, original_height = original_size
+    working_width, working_height = working_size
+    return (
+        (x + 0.5) * original_width / working_width - 0.5,
+        (y + 0.5) * original_height / working_height - 0.5,
+    )
 
 
 def read_image(path: Path) -> Image:

@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import yaml
 from sift_synthetic import make_target, make_texture
 
 from app.core.matchers.diagnostics import MatchStage
@@ -47,6 +48,7 @@ def test_disk_pipeline_and_debug_outputs(tmp_path):
     paths = save_debug_images(inspection, destination)
     assert {path.name for path in paths} == {
         "template_keypoints.png",
+        "template_mask.png",
         "target_keypoints.png",
         "initial_matches.png",
         "ratio_matches.png",
@@ -91,7 +93,22 @@ def test_blank_target_has_measured_zero_but_no_match_stage(tmp_path):
 def test_cli_reports_real_counts_and_exit_codes(tmp_path):
     image = write_image(tmp_path / "命令行 图.png", make_texture())
     backend = Path(__file__).resolve().parents[1]
-    command = [sys.executable, "-m", "app.cli", "match", "--no-debug", "--template", str(image)]
+    defaults = backend.parent / "config" / "algorithm.yaml"
+    document = yaml.safe_load(defaults.read_text(encoding="utf-8"))
+    document["algorithm"]["mask_propagation"] = {"enabled": False}
+    config = tmp_path / "first-pass.yaml"
+    config.write_text(yaml.safe_dump(document), encoding="utf-8")
+    command = [
+        sys.executable,
+        "-m",
+        "app.cli",
+        "match",
+        "--no-debug",
+        "--config",
+        str(config),
+        "--template",
+        str(image),
+    ]
     success = subprocess.run(
         [*command, "--target", str(image)], cwd=backend, capture_output=True, check=True
     )

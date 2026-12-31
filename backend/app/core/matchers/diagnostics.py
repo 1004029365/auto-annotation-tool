@@ -18,6 +18,8 @@ class MatchStage(StrEnum):
     RATIO_TEST = "ratio_test"
     RANSAC = "ransac"
     HOMOGRAPHY = "homography"
+    MASK_PROPAGATION = "mask_propagation"
+    REFINEMENT_SELECTION = "refinement_selection"
     TRANSFORM = "transform"
     QUALITY = "quality"
 

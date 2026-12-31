@@ -33,6 +33,12 @@ class GeometryMetrics:
     p95_reprojection_error: float
 
 
+@dataclass(frozen=True, slots=True)
+class GeometryPass:
+    diagnostics: MatchDiagnostics
+    geometry: GeometryMetrics | None
+
+
 def validate_pair_geometry(
     result: MatchResult, ransac: RansacConfig, quality: QualityConfig
 ) -> tuple[MatchDiagnostics, GeometryMetrics | None]:

@@ -13,6 +13,7 @@ from app.core.matchers.pipeline import inspect_sift_pair
 from app.core.matchers.sift import SIFTMatcher
 from app.core.matchers.visualization import DebugImageError, save_debug_images
 from app.services.pair_geometry import validate_pair_geometry
+from app.services.pair_propagation import run_mask_propagation
 from app.services.system import get_system_info
 from app.utils.logging import configure_logging
 
@@ -29,6 +30,12 @@ def _parse_args() -> argparse.Namespace:
     match.add_argument("--target", type=Path, required=True)
     match.add_argument("--geometry", action="store_true", help="Also validate RANSAC geometry")
     match.add_argument(
+        "--mask-propagation",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override algorithm.mask_propagation.enabled for this invocation",
+    )
+    match.add_argument(
         "--config", type=Path, help="Override the algorithm YAML for this invocation"
     )
     match.add_argument(
@@ -41,23 +48,43 @@ def _parse_args() -> argparse.Namespace:
 
 
 def _run_match(arguments: argparse.Namespace, config: AlgorithmConfig) -> int:
-    inspection = inspect_sift_pair(arguments.template, arguments.target, SIFTMatcher(config))
+    if arguments.mask_propagation is not None:
+        config.mask_propagation.enabled = arguments.mask_propagation
+    matcher = SIFTMatcher(config)
+    inspection = inspect_sift_pair(arguments.template, arguments.target, matcher)
     result = inspection.result
     diagnostics, geometry = result.diagnostics, None
-    if arguments.geometry:
+    propagation = (
+        run_mask_propagation(inspection, matcher) if config.mask_propagation.enabled else None
+    )
+    verify_geometry = arguments.geometry or propagation is not None
+    if propagation is not None:
+        diagnostics, geometry = propagation.final.diagnostics, propagation.final.geometry
+    elif verify_geometry:
         diagnostics, geometry = validate_pair_geometry(result, config.ransac, config.quality)
     save_debug = config.debug.save_match_image if arguments.debug is None else arguments.debug
     debug_images: tuple[Path, ...] = ()
     debug_error = None
     if save_debug:
         try:
-            debug_images = save_debug_images(inspection, PROJECT_ROOT / "data" / "debug")
+            debug_images = save_debug_images(
+                inspection,
+                PROJECT_ROOT / "data" / "debug",
+                label_initial_target=propagation is not None,
+                projected_mask=propagation.projected_mask if propagation else None,
+                combined_mask=(
+                    propagation.effective_mask
+                    if propagation and propagation.report.transfer.manual_target_mask_combined
+                    else None
+                ),
+                refined_match=propagation.refined_match if propagation else None,
+            )
         except DebugImageError as error:
             debug_error = str(error)
             logger.error("%s", error)
 
     report = {
-        "status": ("verified" if arguments.geometry else "matched")
+        "status": ("verified" if verify_geometry else "matched")
         if diagnostics.failure_reason is None
         else "failed",
         "algorithm": result.algorithm,
@@ -65,8 +92,10 @@ def _run_match(arguments: argparse.Namespace, config: AlgorithmConfig) -> int:
         "debug_images": debug_images,
         "debug_error": debug_error,
     }
-    if arguments.geometry:
+    if verify_geometry:
         report["geometry"] = asdict(geometry) if geometry is not None else None
+    if propagation is not None:
+        report["mask_propagation"] = asdict(propagation.report)
     sys.stdout.write(json.dumps(report, indent=2, default=str, allow_nan=False) + "\n")
     if debug_error is not None:
         return 1
